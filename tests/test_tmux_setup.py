@@ -28,6 +28,7 @@ class PipeExecutionTest(unittest.TestCase):
                         TMUX_TEMPLATE_URL="https://example.invalid/tmux.conf",
                         TMUX_CONF_PATH=str(self.work / ".tmux.conf"))
         self.env.pop("TEST_DOWNLOAD_FAIL", None)
+        self.env.pop("TMUX_SOURCE_URL", None)
         for name, body in {
             "curl": 'exit_code=${TEST_DOWNLOAD_FAIL:-0}\n'
                     '[ "$exit_code" -eq 0 ] || exit "$exit_code"\n'
@@ -56,6 +57,50 @@ class PipeExecutionTest(unittest.TestCase):
                          "old config\n")
         self.assertEqual((self.work / "download-url").read_text().strip(),
                          self.env["TMUX_TEMPLATE_URL"])
+        self.assertEqual(list((self.work / "tmp").iterdir()), [])
+
+    def test_source_url_option_derives_template_url(self):
+        self.env.pop("TMUX_TEMPLATE_URL")
+        result = self.pipe("--yes", "--no-reload", "--source-url",
+                           "https://raw.githubusercontent.com/Charleslkx/tmux-setup"
+                           "/refs/heads/main/tmux-setup.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "download-url").read_text().strip(),
+                         "https://raw.githubusercontent.com/Charleslkx/tmux-setup"
+                         "/refs/heads/main/tmux.conf")
+
+    def test_source_url_env_derives_template_url(self):
+        self.env.pop("TMUX_TEMPLATE_URL")
+        self.env["TMUX_SOURCE_URL"] = ("https://raw.githubusercontent.com/fork/tmux-setup"
+                                       "/refs/heads/dev/scripts/tmux-setup.sh?token=abc")
+        result = self.pipe("--yes", "--no-reload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "download-url").read_text().strip(),
+                         "https://raw.githubusercontent.com/fork/tmux-setup"
+                         "/refs/heads/dev/scripts/tmux.conf?token=abc")
+
+    def test_default_template_url_without_source_url(self):
+        self.env.pop("TMUX_TEMPLATE_URL")
+        result = self.pipe("--yes", "--no-reload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "download-url").read_text().strip(),
+                         "https://raw.githubusercontent.com/Charleslkx/tmux-setup"
+                         "/refs/heads/main/tmux.conf")
+
+    def test_template_url_overrides_source_url(self):
+        result = self.pipe("--yes", "--no-reload", "--source-url",
+                           "https://raw.githubusercontent.com/fork/tmux-setup"
+                           "/refs/heads/dev/tmux-setup.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.work / "download-url").read_text().strip(),
+                         self.env["TMUX_TEMPLATE_URL"])
+
+    def test_invalid_source_url_is_rejected(self):
+        self.env.pop("TMUX_TEMPLATE_URL")
+        result = self.pipe("--yes", "--no-reload", "--source-url", "tmux-setup.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("无法从脚本地址推导", result.stderr)
+        self.assertFalse((self.work / ".tmux.conf").exists())
         self.assertEqual(list((self.work / "tmp").iterdir()), [])
 
     def test_local_script_uses_adjacent_template(self):

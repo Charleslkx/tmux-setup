@@ -34,7 +34,19 @@ curl -fsSL https://.../tmux-setup.sh | bash
 curl -fsSL https://.../tmux-setup.sh | bash -s -- --yes
 ```
 
-管道或进程替换远程执行时，脚本会自动从默认地址下载 `tmux.conf` 到临时文件，并在退出时清理。需要从镜像或其他分支加载模板时，可通过 `TMUX_TEMPLATE_URL` 覆盖默认地址，例如 `curl -fsSL https://.../tmux-setup.sh | TMUX_TEMPLATE_URL=https://.../tmux.conf bash`。
+管道或进程替换远程执行时，脚本找不到同目录的 `tmux.conf`，会下载模板到临时文件并在退出时清理。模板地址按以下优先级确定：
+
+1. `TMUX_TEMPLATE_URL`：直接指定 `tmux.conf` 的地址，优先级最高。
+2. `--source-url URL` 或环境变量 `TMUX_SOURCE_URL`：传入**脚本自身**的地址，脚本把最后一段路径替换成 `tmux.conf`，得到同目录模板。例如 `https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/tmux-setup.sh` 推导为 `https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/tmux.conf`。fork、其他分支、镜像都应使用这一项：
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/you/tmux-setup/refs/heads/dev/tmux-setup.sh \
+     | bash -s -- --yes --source-url https://raw.githubusercontent.com/you/tmux-setup/refs/heads/dev/tmux-setup.sh
+   ```
+
+3. 默认地址 `https://raw.githubusercontent.com/Charleslkx/tmux-setup/refs/heads/main/tmux.conf`。
+
+注意：管道执行时 `BASH_SOURCE` 为空，脚本无法自行获知下载地址，所以 fork 或非默认分支必须显式传入 `--source-url`/`TMUX_SOURCE_URL`，否则会回退到默认地址。
 
 脚本会先检查 `tmux` 和 `git`。缺少时，在 Ubuntu/Debian 使用 APT，在 macOS 优先使用 Homebrew、其次 MacPorts；也支持 DNF、YUM、Pacman、Zypper、APK。找不到包管理器时会明确提示手动安装命令，不会偷偷安装未知软件源。
 
@@ -51,6 +63,7 @@ curl -fsSL https://.../tmux-setup.sh | bash -s -- --yes
 --no-reload    不重载正在运行的 tmux server
 --dry-run      只检查和显示计划，不改文件、不联网安装
 --config PATH  使用其他 tmux 配置路径
+--source-url URL  远程执行时传入脚本自身地址，用于推导同目录的 tmux.conf
 ```
 
 脚本校验配置后，如果当前有 tmux server 会自动执行 `source-file`；没有运行中的 server 时，新会话会自动读取新配置。

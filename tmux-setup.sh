@@ -9,8 +9,9 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 readonly SCRIPT_NAME="tmux-setup"
-readonly DEFAULT_TEMPLATE_URL="https://raw.githubusercontent.com/charleslkx/agent-space/main/scripts/tmux-setup/tmux.conf"
+readonly DEFAULT_TEMPLATE_URL="https://raw.githubusercontent.com/Charleslkx/tmux-setup/refs/heads/main/tmux.conf"
 template_path=""
+source_url=""
 if [ -n "${BASH_SOURCE[0]:-}" ]; then
   template_path="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/tmux.conf"
 fi
@@ -61,6 +62,8 @@ usage() {
       --no-reload    不重载当前 tmux server
       --dry-run      只检查并显示计划，不写入文件、不安装依赖、不更新插件
       --config PATH  覆盖默认配置路径（默认：~/.tmux.conf）
+      --source-url URL  远程执行时传入脚本自身的地址，用于推导同目录下的 tmux.conf
+                       （也可用环境变量 TMUX_SOURCE_URL）
   -h, --help         显示帮助
 
 示例：
@@ -85,6 +88,11 @@ while [ "$#" -gt 0 ]; do
       esac
       shift
       ;;
+    --source-url)
+      [ "$#" -ge 2 ] || die "--source-url 需要一个 URL 参数。"
+      source_url="$2"
+      shift
+      ;;
     -h|--help) usage; exit 0 ;;
     *) die "未知选项：$1（使用 --help 查看用法）" ;;
   esac
@@ -101,19 +109,54 @@ cleanup() {
 
 trap cleanup EXIT
 
+# 从脚本自身的地址推导同目录下的 tmux.conf，例如
+# https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/tmux-setup.sh
+# -> https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/tmux.conf
+derive_template_url() {
+  local origin="$1"
+  local base="${origin%%#*}"
+  local query=""
+  case "$base" in
+    *\?*) query="?${base#*\?}"; base="${base%%\?*}" ;;
+  esac
+  case "$base" in
+    http://*|https://*) ;;
+    *) return 1 ;;
+  esac
+  case "${base#*://}" in
+    */*) ;;
+    *) base="$base/" ;;
+  esac
+  case "$base" in
+    */) printf '%stmux.conf%s\n' "$base" "$query" ;;
+    *) printf '%s/tmux.conf%s\n' "${base%/*}" "$query" ;;
+  esac
+}
+
 prepare_template() {
   if [ -r "$template_path" ]; then
     return 0
   fi
 
-  local template_url="${TMUX_TEMPLATE_URL:-$DEFAULT_TEMPLATE_URL}"
+  local template_url=""
+  local origin="${source_url:-${TMUX_SOURCE_URL:-}}"
+  if [ -n "${TMUX_TEMPLATE_URL:-}" ]; then
+    template_url="$TMUX_TEMPLATE_URL"
+  elif [ -n "$origin" ]; then
+    template_url="$(derive_template_url "$origin")" \
+      || die "无法从脚本地址推导配置模板地址：$origin（需要 http/https 的脚本地址）。请改用 TMUX_TEMPLATE_URL 直接指定 tmux.conf 地址。"
+  else
+    template_url="$DEFAULT_TEMPLATE_URL"
+  fi
+
   downloaded_template="$(mktemp "${TMPDIR:-/tmp}/tmux-setup-template.XXXXXX")" || die "无法创建模板临时文件。"
   info "本地未找到配置模板，正在下载：$template_url"
 
+  local hint="脚本来自 fork、其他分支或镜像时，请用 --source-url 传入脚本自身地址，或用 TMUX_TEMPLATE_URL 直接指定 tmux.conf 地址。"
   if command_exists curl; then
-    curl -fsSL "$template_url" -o "$downloaded_template" || die "下载配置模板失败：$template_url"
+    curl -fsSL "$template_url" -o "$downloaded_template" || die "下载配置模板失败：$template_url。$hint"
   elif command_exists wget; then
-    wget -qO "$downloaded_template" "$template_url" || die "下载配置模板失败：$template_url"
+    wget -qO "$downloaded_template" "$template_url" || die "下载配置模板失败：$template_url。$hint"
   else
     die "找不到 curl 或 wget，无法下载配置模板：$template_url"
   fi
