@@ -8,18 +8,28 @@
 - SSH 场景下优先使用 `tmux-256color`，缺少 terminfo 时回退到 `screen-256color`
 - 鼠标、焦点事件和较大的滚动历史限制
 
+## 自适应状态栏
+
+| 终端宽度 | 布局 |
+| --- | --- |
+| 100 列及以上 | 单行显示窗口标签、CPU、内存和时间 |
+| 50–99 列 | 标签独占一行，另一行显示会话名、CPU、内存和时间 |
+| 少于 50 列 | 保留双行，信息行仅显示会话名和时间 |
+
+双行时会缩短长标签，并优先显示当前窗口。多个终端连接到同一会话时，行数以最窄的终端为准，指标按各终端的宽度显示。可以在 `tmux.conf` 中修改 `@status-wide-columns` 和 `@status-metrics-columns`。自适应布局需要 tmux 3.2 或更新版本，旧版沿用单行。
+
 ## 快速使用
 
 在仓库目录中运行：
 
 ```sh
-./scripts/tmux-setup/tmux-setup.sh
+./tmux-setup.sh
 ```
 
 新机器上希望全自动执行时：
 
 ```sh
-./scripts/tmux-setup/tmux-setup.sh --yes
+./tmux-setup.sh --yes
 ```
 
 也可以不克隆仓库，直接远程执行：
@@ -71,6 +81,7 @@ curl -fsSL https://.../tmux-setup.sh | bash -s -- --yes
 ## 前置条件和 fallback
 
 - 需要 Bash 和 Git；macOS 自带 Bash 3.2 也可运行。
+- Linux 上的 Dracula CPU 和内存组件使用系统的 `top` 和 `free`。Ubuntu/Debian 的精简系统可以通过 APT 安装 `procps`。
 - 包管理器安装可能需要 `sudo`；无 `sudo` 或非交互环境无法输入密码时，脚本会失败并给出原因。
 - 无网络、GitHub 不可达或插件仓库更新失败时，配置仍会保留；脚本会以非零状态提醒未完成的插件，联网后可重试。
 - 复制整个 `tmux-setup` 目录即可分发；脚本通过自身所在目录定位 `tmux.conf`，不依赖当前工作目录。
