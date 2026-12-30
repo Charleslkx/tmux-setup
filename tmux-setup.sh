@@ -30,9 +30,6 @@ if [ -z "$user_home" ]; then
 fi
 
 config_path="${TMUX_CONF_PATH:-$user_home/.tmux.conf}"
-case "$config_path" in
-  "~/"*) config_path="$user_home/${config_path#~/}" ;;
-esac
 
 assume_yes=0
 dry_run=0
@@ -83,9 +80,6 @@ while [ "$#" -gt 0 ]; do
     --config)
       [ "$#" -ge 2 ] || die "--config 需要一个路径参数。"
       config_path="$2"
-      case "$config_path" in
-        "~/"*) config_path="$user_home/${config_path#~/}" ;;
-      esac
       shift
       ;;
     --source-url)
@@ -98,6 +92,10 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+
+case "$config_path" in
+  \~/*) config_path="$user_home/${config_path#\~/}" ;;
+esac
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
 
@@ -135,6 +133,7 @@ derive_template_url() {
 
 prepare_template() {
   if [ -r "$template_path" ]; then
+    [ -f "$template_path" ] && [ -s "$template_path" ] || die "本地配置模板不是普通文件或内容为空：$template_path"
     return 0
   fi
 
@@ -144,7 +143,7 @@ prepare_template() {
     template_url="$TMUX_TEMPLATE_URL"
   elif [ -n "$origin" ]; then
     template_url="$(derive_template_url "$origin")" \
-      || die "无法从脚本地址推导配置模板地址：$origin（需要 http/https 的脚本地址）。请改用 TMUX_TEMPLATE_URL 直接指定 tmux.conf 地址。"
+      || die "无法从脚本地址推导配置模板地址：${origin}（需要 http/https 的脚本地址）。请改用 TMUX_TEMPLATE_URL 直接指定 tmux.conf 地址。"
   else
     template_url="$DEFAULT_TEMPLATE_URL"
   fi
@@ -154,9 +153,9 @@ prepare_template() {
 
   local hint="脚本来自 fork、其他分支或镜像时，请用 --source-url 传入脚本自身地址，或用 TMUX_TEMPLATE_URL 直接指定 tmux.conf 地址。"
   if command_exists curl; then
-    curl -fsSL "$template_url" -o "$downloaded_template" || die "下载配置模板失败：$template_url。$hint"
+    curl -fsSL "$template_url" -o "$downloaded_template" || die "下载配置模板失败：${template_url}。$hint"
   elif command_exists wget; then
-    wget -qO "$downloaded_template" "$template_url" || die "下载配置模板失败：$template_url。$hint"
+    wget -qO "$downloaded_template" "$template_url" || die "下载配置模板失败：${template_url}。$hint"
   else
     die "找不到 curl 或 wget，无法下载配置模板：$template_url"
   fi
@@ -188,7 +187,8 @@ confirm() {
 }
 
 detect_system() {
-  local kernel="$(uname -s 2>/dev/null || printf unknown)"
+  local kernel
+  kernel="$(uname -s 2>/dev/null || printf unknown)"
   local distro=""
   if [ "$kernel" = "Linux" ] && [ -r /etc/os-release ]; then
     distro="$(awk -F= '$1 == "ID" {gsub(/"/, "", $2); print $2}' /etc/os-release | head -n 1)"
@@ -326,7 +326,8 @@ install_config() {
         die "已取消配置替换。"
       }
     fi
-    local backup_path="${config_path}.backup.$(date +%Y%m%d-%H%M%S)"
+    local backup_path
+    backup_path="${config_path}.backup.$(date +%Y%m%d-%H%M%S)"
     local suffix=0
     while [ -e "$backup_path" ]; do
       suffix=$((suffix + 1))
@@ -368,7 +369,14 @@ install_or_update_plugin() {
   fi
 
   if [ -d "$destination/.git" ]; then
-    if [ -n "$(git -C "$destination" status --porcelain 2>/dev/null || true)" ]; then
+    local changes
+    if ! changes="$(git -C "$destination" status --porcelain)"; then
+      warn "无法检查插件目录状态，跳过更新：$destination"
+      plugin_install_failed=1
+      plugin_failures+=("${repo}（git status 失败）")
+      return 0
+    fi
+    if [ -n "$changes" ]; then
       warn "插件目录有本地改动，跳过更新以免覆盖：$destination"
       plugin_install_failed=1
       plugin_failures+=("${repo}（本地改动）")

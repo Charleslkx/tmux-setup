@@ -59,6 +59,23 @@ class PipeExecutionTest(unittest.TestCase):
                          self.env["TMUX_TEMPLATE_URL"])
         self.assertEqual(list((self.work / "tmp").iterdir()), [])
 
+    def test_literal_tilde_in_config_path(self):
+        self.env["TMUX_CONF_PATH"] = "~/custom/env.conf"
+        for args, name in [((), "env.conf"), (("--config", "~/custom/arg.conf"), "arg.conf")]:
+            result = self.pipe("--yes", "--no-reload", *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((self.work / "custom" / name).is_file())
+            self.assertFalse((self.work / "~").exists())
+
+    def test_failed_git_status_skips_pull(self):
+        (self.work / ".tmux/plugins/tpm/.git").mkdir(parents=True)
+        with (self.bin / "git").open("a") as script:
+            script.write('if [ "$1" = -C ]; then echo "$3" >> "$HOME/git-log"; exit 1; fi\n')
+        result = self.pipe("--yes", "--no-reload")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.work / "git-log").read_text(), "status\n")
+        self.assertIn("git status", result.stderr)
+
     def test_source_url_option_derives_template_url(self):
         self.env.pop("TMUX_TEMPLATE_URL")
         result = self.pipe("--yes", "--no-reload", "--source-url",
@@ -109,6 +126,18 @@ class PipeExecutionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.work / "download-url").exists())
         self.assertFalse((self.work / ".tmux.conf").exists())
+
+    def test_empty_local_template_keeps_existing_config(self):
+        local = self.work / SCRIPT.name
+        local.write_bytes(SCRIPT.read_bytes())
+        (self.work / "tmux.conf").touch()
+        config = self.work / ".tmux.conf"
+        config.write_text("old config\n")
+        result = subprocess.run(["bash", str(local), "--yes"], cwd=self.work, env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(config.read_text(), "old config\n")
+        self.assertFalse((self.work / "download-url").exists())
 
     def test_no_terminal_requires_yes(self):
         result = self.pipe()
